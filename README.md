@@ -1,61 +1,81 @@
-# Streaming Application with Terraform, Dataflow, and Pub/Sub
+# GCP Streaming Pipeline with Terraform, Pub/Sub, Dataflow & GCS
 
-This repository contains the setup for deploying a streaming pipeline using Terraform, Dataflow, and Pub/Sub. The setup includes deploying resources via Terraform, streaming data from Pub/Sub, and saving the output to Google Cloud Storage (GCS).
+An end-to-end streaming data pipeline on **Google Cloud Platform** combining **Terraform** for automated infrastructure provisioning (GCS bucket, Pub/Sub topic & subscription, Cloud Scheduler publisher) and **Apache Beam / Cloud Dataflow** to stream windowed messages from Pub/Sub into Google Cloud Storage.
 
-## Getting Started
+## Project Structure
 
-### Step 1: Set Up Google Cloud Project and Region
-
-Retrieve the project ID and set the region in your `gcloud` configuration.
-
-```bash
-# Get project ID and region from gcloud config
-PROJECT_ID=$(gcloud config get-value project)
-gcloud config set compute/region us-central1
-REGION=$(gcloud config get-value compute/region)
-
-# Update terraform.tfvars with the retrieved values
-sed -i "s/^project_id.*/project_id = "$PROJECT_ID"/" terraform.tfvars
-sed -i "s/^region.*/region = "$REGION"/" terraform.tfvars
-
-echo "Updated terraform.tfvars with project_id = $PROJECT_ID and region = $REGION"
+```text
+.
+├── main.tf                      # Enables GCP APIs and provisions GCS, Pub/Sub, and Cloud Scheduler
+├── variables.tf                 # Input variables (project_id, region, schedule, message)
+├── outputs.tf                   # Outputs created bucket, Pub/Sub topic, and scheduler job names
+├── terraform.tfvars.example     # Example Terraform variable values
+└── streaming-app/
+    ├── PubSubToGCS.py           # Apache Beam streaming pipeline (Pub/Sub -> FixedWindows -> GCS)
+    ├── PubSubToGCS_test.py      # Pipeline unit/integration test
+    ├── requirements.txt         # Runtime dependencies (apache-beam[gcp])
+    └── requirements-test.txt    # Test dependencies (pytest)
 ```
 
-This command will retrieve your project ID and region from the `gcloud` configuration and update your `terraform.tfvars` accordingly.
+## Prerequisites
 
-### Step 2: Initialize and Apply Terraform
+- [Google Cloud SDK (`gcloud`)](https://cloud.google.com/sdk/docs/install) authenticated (`gcloud auth application-default login`)
+- [Terraform](https://developer.hashicorp.com/terraform/downloads) (`>= 1.0`)
+- Python 3.9+
 
-Run the following commands to initialize Terraform and apply the configuration:
+## Quick Start
+
+### 1. Configure Project & Terraform Variables
+
+```bash
+git clone https://github.com/AHMEDBEL529/gcp-streaming-with-dataflow-pub-sub.git
+cd gcp-streaming-with-dataflow-pub-sub
+
+PROJECT_ID=$(gcloud config get-value project)
+REGION="us-central1"
+gcloud config set compute/region "$REGION"
+
+cp terraform.tfvars.example terraform.tfvars
+# Update project_id and region in terraform.tfvars (gitignored)
+```
+
+### 2. Provision Infrastructure with Terraform
 
 ```bash
 terraform init
+terraform plan
 terraform apply
 ```
 
-### Step 3: Set Environment Variables
-
-After applying Terraform, use the outputs to set the required environment variables for your Pub/Sub topic and Google Cloud Storage bucket:
+### 3. Export Outputs
 
 ```bash
-export bucket_name="my-bucket-be57ff1b"
-export pubsub_topic_name="my-topic-be57ff1b"
-export scheduler_job_name="publisher-job"
+export BUCKET_NAME=$(terraform output -raw bucket_name)
+export PUBSUB_TOPIC_NAME=$(terraform output -raw pubsub_topic_name)
 ```
 
-### Step 4: Install Python Dependencies
-
-Navigate to the streaming app folder and install the necessary Python dependencies:
+### 4. Install Python Dependencies & Launch Dataflow Pipeline
 
 ```bash
-pip install -U -r streaming-app/requirements.txt --break-system-packages
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r streaming-app/requirements.txt
+
+python streaming-app/PubSubToGCS.py \
+  --project="$PROJECT_ID" \
+  --region="$REGION" \
+  --input_topic="projects/${PROJECT_ID}/topics/${PUBSUB_TOPIC_NAME}" \
+  --output_path="gs://${BUCKET_NAME}/samples/output" \
+  --runner=DataflowRunner \
+  --window_size=2 \
+  --num_shards=2 \
+  --temp_location="gs://${BUCKET_NAME}/temp"
 ```
 
-### Step 5: Run the Streaming Application
+## Clean Up
 
-Execute the streaming application, which streams data from Pub/Sub to Google Cloud Storage using Dataflow:
+Stop the running Dataflow streaming job in the GCP Console (or via `gcloud dataflow jobs cancel`), then destroy the Terraform-managed resources:
 
 ```bash
-python streaming-app/PubSubToGCS.py     --project=$PROJECT_ID     --region=$REGION    --input_topic=projects/$PROJECT_ID/topics/$pubsub_topic_name     --output_path=gs://$bucket_name/samples/output     --runner=DataflowRunner     --window_size=2     --num_shards=2     --temp_location=gs://$bucket_name/temp
+terraform destroy
 ```
-
-This command will start the streaming pipeline that ingests data from Pub/Sub and writes it to a specified Cloud Storage bucket.

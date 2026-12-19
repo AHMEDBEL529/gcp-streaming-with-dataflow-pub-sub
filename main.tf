@@ -1,3 +1,8 @@
+provider "google" {
+  project = var.project_id
+  region  = var.region
+}
+
 # Enable Dataflow API
 resource "google_project_service" "dataflow" {
   service = "dataflow.googleapis.com"
@@ -18,13 +23,12 @@ resource "google_project_service" "appengine" {
   service = "appengine.googleapis.com"
 }
 
-
-# Generate a random suffix for the bucket name
+# Generate a random suffix for the bucket and topic names
 resource "random_id" "bucket_suffix" {
-  byte_length = var.random_suffix_byte_length  # Uses the variable for byte length
+  byte_length = var.random_suffix_byte_length
 }
 
-# Create the bucket with a random name
+# Create the GCS bucket with a random suffix
 resource "google_storage_bucket" "bucket" {
   name     = "my-bucket-${random_id.bucket_suffix.hex}"
   location = "US"
@@ -41,16 +45,16 @@ resource "google_pubsub_subscription" "subscription" {
   topic = google_pubsub_topic.my_topic.id
 }
 
-# Create a Cloud Scheduler job to publish to the Pub/Sub topic
+# Create a Cloud Scheduler job to publish messages to the Pub/Sub topic
 resource "google_cloud_scheduler_job" "pubsub_job" {
   name        = "publisher-job"
-  description = "A job to publish messages to a Pub/Sub topic every minute"
-  schedule    = var.pubsub_job_schedule  # Uses the schedule variable
+  description = "Publishes scheduled messages to the Pub/Sub topic"
+  schedule    = var.pubsub_job_schedule
   time_zone   = "UTC"
-  region      = var.region  # Uses the region variable
+  region      = var.region
 
   pubsub_target {
     topic_name = google_pubsub_topic.my_topic.id
-    data       = base64encode(var.pubsub_message)  # Uses the message variable
+    data       = base64encode(var.pubsub_message)
   }
 }

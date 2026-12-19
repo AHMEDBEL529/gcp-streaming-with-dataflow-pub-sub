@@ -1,6 +1,24 @@
+# Terraform
 .terraform/
 .terraform.lock.hcl
 terraform.tfstate
 terraform.tfstate.backup
+terraform.tfvars
+*.tfvars
+!terraform.tfvars.example
 
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
 
+# GCP credentials & secrets
+.env
+*.json
+
+# OS & Editors
+.DS_Store
+.vscode/
+.idea/
